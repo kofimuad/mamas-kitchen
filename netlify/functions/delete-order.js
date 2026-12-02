@@ -18,7 +18,7 @@ exports.handler = async (event) => {
 
   try {
     const { orderId } = JSON.parse(event.body)
-    if (!orderId) return { statusCode: 400, body: JSON.stringify({ error: 'Missing orderId' }) }
+    if (typeof orderId !== 'string' || !/^[a-f0-9]{24}$/i.test(orderId)) return { statusCode: 400, body: JSON.stringify({ error: 'Invalid orderId' }) }
 
     const db = await getDB()
     await db.collection('orders').deleteOne({ _id: new ObjectId(orderId) })

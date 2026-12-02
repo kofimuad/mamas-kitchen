@@ -26,6 +26,7 @@ exports.handler = async () => {
       body: JSON.stringify({ active: true, cycle: { ...cycle, _id: cycle._id.toString() } }),
     }
   } catch (err) {
-    return { statusCode: 500, body: JSON.stringify({ error: err.message }) }
+    console.error('get-active-cycle error:', err)
+    return { statusCode: 500, body: JSON.stringify({ error: 'Something went wrong' }) }
   }
 }

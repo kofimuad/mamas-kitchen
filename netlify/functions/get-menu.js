@@ -43,7 +43,7 @@ exports.handler = async () => {
     console.error('get-menu error:', err)
     return {
       statusCode: 500,
-      body: JSON.stringify({ error: err.message }),
+      body: JSON.stringify({ error: 'Something went wrong' }),
     }
   }
 }

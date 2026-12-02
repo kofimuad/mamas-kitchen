@@ -17,7 +17,7 @@ export default function OrderDetail() {
   const [msg,     setMsg]     = useState(null)
 
   useEffect(() => {
-    fetch(apiUrl(`get-order?id=${id}`))
+    fetch(apiUrl(`get-order?id=${id}`), { headers: adminHeaders() })
       .then(r => r.json())
       .then(data => { if (!data.error) setOrder(data) })
       .finally(() => setLoading(false))

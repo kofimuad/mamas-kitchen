@@ -1,42 +1,47 @@
 // netlify/functions/confirm-order.js
-// Admin confirms/approves an order
+// Admin changes an order's status (confirm, undo, accept, decline, delivered).
+const { ObjectId } = require('mongodb')
 const { checkAdminPin } = require('./_auth')
-const { MongoClient, ObjectId } = require('mongodb')
+const { getDB } = require('./_db')
 
-let client
-async function getDB() {
-  if (!client) {
-    client = new MongoClient(process.env.MONGODB_URI)
-    await client.connect()
-  }
-  return client.db('mamas_kitchen')
-}
+const STATUSES = ['pending_payment', 'confirmed', 'cooking', 'delivered', 'declined']
+const ID_RE = /^[a-f0-9]{24}$/i
+
+const json = (statusCode, body) => ({
+  statusCode,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return { statusCode: 405, body: 'Method Not Allowed' }
 
-  // Admin auth
   const auth = checkAdminPin(event.headers)
-  if (!auth.allowed) {
-    return { statusCode: 401, body: JSON.stringify({ error: auth.reason }) }
+  if (!auth.allowed) return json(401, { error: auth.reason })
+
+  let orderId, status
+  try {
+    ;({ orderId, status } = JSON.parse(event.body))
+  } catch {
+    return json(400, { error: 'Invalid request body' })
   }
+  if (typeof orderId !== 'string' || !ID_RE.test(orderId)) return json(400, { error: 'Invalid order id' })
+  if (!STATUSES.includes(status)) return json(400, { error: 'Invalid status' })
 
   try {
-    const { orderId, status } = JSON.parse(event.body)
-    if (!orderId || !status) return { statusCode: 400, body: JSON.stringify({ error: 'Missing fields' }) }
-
-    const db = await getDB()
-    await db.collection('orders').updateOne(
+    const db  = await getDB()
+    const now = new Date()
+    const set = { status, updatedAt: now }
+    if (status === 'confirmed') set.confirmedAt = now
+    const result = await db.collection('orders').updateOne(
       { _id: new ObjectId(orderId) },
-      { $set: { status, confirmedAt: new Date(), updatedAt: new Date() } }
+      // history keeps every change, so a mistaken click can be traced
+      { $set: set, $push: { history: { status, at: now } } }
     )
-
-    return {
-      statusCode: 200,
-      body: JSON.stringify({ success: true }),
-    }
+    if (result.matchedCount === 0) return json(404, { error: 'Order not found' })
+    return json(200, { success: true })
   } catch (err) {
     console.error('confirm-order error:', err)
-    return { statusCode: 500, body: JSON.stringify({ error: 'Failed to update order' }) }
+    return json(500, { error: 'Failed to update order' })
   }
 }

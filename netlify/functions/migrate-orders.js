@@ -1,7 +1,7 @@
 // ONE-TIME migration: groups legacy orders by (weekKey, orderType), creates a
 // synthetic closed cycle for each group, and stamps each order with cycleId.
 // Call this endpoint once via: POST /.netlify/functions/migrate-orders
-// with header x-admin-pin: <your pin>
+// with header Authorization: Bearer <session token from admin-login>
 // Safe to re-run: orders that already have a cycleId are skipped.
 
 const { MongoClient, ObjectId } = require('mongodb')
@@ -132,6 +132,6 @@ exports.handler = async (event) => {
     }
   } catch (err) {
     console.error('migrate-orders error:', err)
-    return { statusCode: 500, body: JSON.stringify({ error: err.message }) }
+    return { statusCode: 500, body: JSON.stringify({ error: 'Something went wrong' }) }
   }
 }

@@ -1,29 +1,18 @@
-const { MongoClient } = require('mongodb')
+const crypto = require('crypto')
+const { getDB, clientIp } = require('./_db')
+const { overLimit } = require('./_rateLimit')
+const { priceOrder, loadMenu, PricingError } = require('./_pricing')
 
-let client
-async function getDB() {
-  if (!client) {
-    client = new MongoClient(process.env.MONGODB_URI)
-    await client.connect()
-  }
-  return client.db('mamas_kitchen')
-}
+// Up to 20 orders per address per 10 minutes. Generous on purpose: people on the same
+// base or office network share one address.
+const ORDER_LIMIT = 20
+const ORDER_WINDOW_MS = 10 * 60 * 1000
 
-// Simple in-memory rate limiter — max 5 submissions per IP per 10 minutes
-const rateLimitMap = new Map()
-function isRateLimited(ip) {
-  const now = Date.now()
-  const windowMs = 10 * 60 * 1000 // 10 minutes
-  const maxRequests = 5
-
-  if (!rateLimitMap.has(ip)) {
-    rateLimitMap.set(ip, [])
-  }
-  const timestamps = rateLimitMap.get(ip).filter(t => now - t < windowMs)
-  timestamps.push(now)
-  rateLimitMap.set(ip, timestamps)
-  return timestamps.length > maxRequests
-}
+const json = (statusCode, body) => ({
+  statusCode,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
 
 // Sanitise a string — strip HTML tags, limit length
 function sanitise(str, maxLen = 200) {
@@ -102,36 +91,18 @@ exports.handler = async (event) => {
     return { statusCode: 405, body: 'Method Not Allowed' }
   }
 
-  // Rate limiting
-  const ip = event.headers['x-forwarded-for']?.split(',')[0] || 'unknown'
-  if (isRateLimited(ip)) {
-    return { statusCode: 429, body: JSON.stringify({ error: 'Too many requests. Please wait before submitting again.' }) }
-  }
-
   let body
   try {
     body = JSON.parse(event.body)
   } catch {
-    return { statusCode: 400, body: JSON.stringify({ error: 'Invalid request body' }) }
+    return json(400, { error: 'Invalid request body' })
   }
 
-  const { orderType, items, info, total, addOns } = body
+  const { orderType, items, info, total, addOns } = body || {}
 
-  // Validate required fields
-  if (!['plate', 'tray'].includes(orderType)) {
-    return { statusCode: 400, body: JSON.stringify({ error: 'Invalid order type' }) }
-  }
-  if (!Array.isArray(items) || items.length === 0 || items.length > 20) {
-    return { statusCode: 400, body: JSON.stringify({ error: 'Invalid items' }) }
-  }
-  if (!info?.name || !info?.branch) {
-    return { statusCode: 400, body: JSON.stringify({ error: 'Missing required fields' }) }
-  }
-  if (typeof total !== 'number' || total < 0 || total > 10000) {
-    return { statusCode: 400, body: JSON.stringify({ error: 'Invalid total' }) }
-  }
+  if (!['plate', 'tray'].includes(orderType)) return json(400, { error: 'Invalid order type' })
+  if (!info?.name || !info?.branch) return json(400, { error: 'Missing required fields' })
 
-  // Sanitise all string inputs
   const cleanInfo = {
     name:          sanitise(info.name, 100),
     phone:         sanitise(info.phone, 20),
@@ -140,49 +111,49 @@ exports.handler = async (event) => {
     paymentMethod: ['zelle', 'cashapp'].includes(info.paymentMethod) ? info.paymentMethod : 'zelle',
     paymentHandle: sanitise(info.paymentHandle, 100),
   }
-
-  const cleanItems = items.slice(0, 20).map(p => ({
-    id:    sanitise(p.id, 100),
-    name:  sanitise(p.name, 150),
-    price: typeof p.price === 'number' ? Math.max(0, Math.min(p.price, 1000)) : 0,
-    qty:   typeof p.qty === 'number'   ? Math.max(1, Math.min(p.qty, 50))     : 1,
-  }))
-
-  const cleanAddOns = Array.isArray(addOns) ? addOns.slice(0, 20).map(a => ({
-    id:    sanitise(a.id, 100),
-    name:  sanitise(a.name, 150),
-    price: typeof a.price === 'number' ? Math.max(0, Math.min(a.price, 1000)) : 0,
-    qty:   typeof a.qty === 'number'   ? Math.max(1, Math.min(a.qty, 50))     : 1,
-  })) : []
+  if (!cleanInfo.name || !cleanInfo.branch) return json(400, { error: 'Missing required fields' })
 
   try {
     const db = await getDB()
 
-    // Cycle gate: reject if no cycle is open, or if type doesn't match
-    const activeCycle = await db.collection('cycles').findOne({ status: 'open' })
-    if (!activeCycle) {
-      return { statusCode: 400, body: JSON.stringify({ error: 'Ordering is currently closed' }) }
-    }
-    if (activeCycle.type !== orderType) {
-      return {
-        statusCode: 400,
-        body: JSON.stringify({ error: `Only ${activeCycle.type === 'plate' ? 'Saturday Plate' : 'Wednesday Tray'} orders are open right now` }),
-      }
+    if (await overLimit(db, `order:${clientIp(event.headers)}`, ORDER_LIMIT, ORDER_WINDOW_MS)) {
+      return json(429, { error: 'Too many orders from this network. Please wait a few minutes and try again.' })
     }
 
-    const calculatedTotal = cleanItems.reduce((sum, i) => sum + i.price * i.qty, 0)
-                          + cleanAddOns.reduce((sum, a) => sum + a.price * a.qty, 0)
+    // Cycle gate: reject if no cycle is open, or if type doesn't match
+    const activeCycle = await db.collection('cycles').findOne({ status: 'open' })
+    if (!activeCycle) return json(400, { error: 'Ordering is currently closed' })
+    if (activeCycle.type !== orderType) {
+      return json(400, { error: `Only ${activeCycle.type === 'plate' ? 'Saturday Plate' : 'Wednesday Tray'} orders are open right now` })
+    }
+
+    // Names and prices come from the saved menu, never from the browser.
+    let priced
+    try {
+      priced = priceOrder(await loadMenu(db), orderType, items, addOns)
+    } catch (err) {
+      if (err instanceof PricingError) return json(400, { error: err.message })
+      throw err
+    }
+
+    // The customer saw a total before pressing Place order. If the menu changed since,
+    // stop rather than charge an amount they did not see.
+    if (typeof total === 'number' && Math.abs(total - priced.total) > 0.005) {
+      return json(409, { error: 'Prices changed since you opened the page. Please refresh and check your order.' })
+    }
 
     const order = {
       orderType,
-      items:      cleanItems,
-      addOns:     cleanAddOns,
-      total:      calculatedTotal,
-      info:       cleanInfo,
-      status:     'pending_payment',
-      createdAt:  new Date(),
-      cycleId:    activeCycle._id,
-      cycleLabel: activeCycle.label,
+      items:         priced.items,
+      addOns:        priced.addOns,
+      total:         priced.total,
+      info:          cleanInfo,
+      status:        'pending_payment',
+      createdAt:     new Date(),
+      cycleId:       activeCycle._id,
+      cycleLabel:    activeCycle.label,
+      // The customer's private order link. Long and random, so it cannot be guessed.
+      trackingToken: crypto.randomBytes(18).toString('base64url'),
     }
 
     const result  = await db.collection('orders').insertOne(order)
@@ -198,13 +169,9 @@ exports.handler = async (event) => {
       // Don't fail the order if WhatsApp fails
     }
 
-    return {
-      statusCode: 200,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ success: true, orderId }),
-    }
+    return json(200, { success: true, orderId, trackingToken: order.trackingToken, total: order.total })
   } catch (err) {
     console.error('submit-order error:', err)
-    return { statusCode: 500, body: JSON.stringify({ error: 'Failed to place order' }) }
+    return json(500, { error: 'Failed to place order' })
   }
 }

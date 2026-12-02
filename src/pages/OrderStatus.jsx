@@ -26,6 +26,12 @@ const STATUS_CONFIG = {
   },
 }
 
+// New orders are opened by their private tracking code; orders placed before
+// tracking codes existed are still opened by their order id.
+function orderQuery(id) {
+  return /^[a-f0-9]{24}$/i.test(id) ? `get-order?id=${id}` : `get-order?t=${encodeURIComponent(id)}`
+}
+
 export default function OrderStatus() {
   const { id }       = useParams()
   const location     = useLocation()
@@ -38,7 +44,7 @@ export default function OrderStatus() {
 
   useEffect(() => {
     if (!id) return
-    fetch(apiUrl(`get-order?id=${id}`))
+    fetch(apiUrl(orderQuery(id)))
       .then(r => r.json())
       .then(data => {
         if (data.error) setError(data.error)
@@ -52,7 +58,7 @@ export default function OrderStatus() {
   useEffect(() => {
     if (!id) return
     const interval = setInterval(() => {
-      fetch(apiUrl(`get-order?id=${id}`))
+      fetch(apiUrl(orderQuery(id)))
         .then(r => r.json())
         .then(data => { if (!data.error) setOrder(data) })
         .catch(() => {})

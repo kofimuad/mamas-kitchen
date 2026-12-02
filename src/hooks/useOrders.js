@@ -21,15 +21,19 @@ export default function useOrders() {
   }, [])
 
   const updateStatus = async (id, status) => {
+    const before = orders
     setOrders(prev => prev.map(o => o._id === id ? { ...o, status } : o))
     try {
-      await fetch(apiUrl('orders/' + id), {
-        method:  'PATCH',
-        headers: { 'Content-Type': 'application/json', ...adminHeaders() },
-        body:    JSON.stringify({ status }),
+      const res = await fetch(apiUrl('confirm-order'), {
+        method:  'POST',
+        headers: adminHeaders(),
+        body:    JSON.stringify({ orderId: id, status }),
       })
+      if (!res.ok) throw new Error(`Server returned ${res.status}`)
     } catch (err) {
       console.error('Failed to update order status:', err)
+      setOrders(before)
+      alert('Could not update the order. Please try again.')
     }
   }
 
