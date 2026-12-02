@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { apiUrl, saveAdminSession } from '../../lib/api'
 
 export default function AdminLogin() {
   const navigate = useNavigate()
@@ -21,14 +22,14 @@ export default function AdminLogin() {
   const verifyPin = async (enteredPin) => {
     setLoading(true)
     try {
-      const res = await fetch('/.netlify/functions/admin-login', {
+      const res = await fetch(apiUrl('admin-login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin: enteredPin }),
       })
-      if (res.ok) {
-        sessionStorage.setItem('mama_admin', '1')
-        sessionStorage.setItem('mama_admin_pin', enteredPin)
+      const data = res.ok ? await res.json() : null
+      if (data?.token) {
+        saveAdminSession(data.token, data.expiresAt)
         navigate('/admin')
       } else {
         setError(true)

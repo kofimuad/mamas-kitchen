@@ -45,6 +45,6 @@ exports.handler = async (event) => {
     }
   } catch (err) {
     console.error('get-insights error:', err)
-    return { statusCode: 500, body: JSON.stringify({ error: err.message }) }
+    return { statusCode: 500, body: JSON.stringify({ error: 'Something went wrong' }) }
   }
 }

@@ -1,14 +1,11 @@
+const { ObjectId } = require('mongodb')
 const { checkAdminPin } = require('./_auth')
-const { MongoClient } = require('mongodb')
+const { getDB } = require('./_db')
 
-let client
-async function getDB() {
-  if (!client) {
-    client = new MongoClient(process.env.MONGODB_URI)
-    await client.connect()
-  }
-  return client.db('mamas_kitchen')
-}
+// The dashboard used to see only the newest 100 orders. Now it gets up to 5,000,
+// or every order of one cycle with ?cycleId=.
+const DEFAULT_LIMIT = 5000
+const MAX_LIMIT = 5000
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'GET') {
@@ -20,21 +17,32 @@ exports.handler = async (event) => {
     return { statusCode: 401, body: JSON.stringify({ error: auth.reason }) }
   }
 
+  const q = event.queryStringParameters || {}
+  const filter = {}
+  if (q.cycleId) {
+    if (!/^[a-f0-9]{24}$/i.test(q.cycleId)) {
+      return { statusCode: 400, body: JSON.stringify({ error: 'Invalid cycleId' }) }
+    }
+    filter.cycleId = new ObjectId(q.cycleId)
+  }
+  const asked = parseInt(q.limit, 10)
+  const limit = Number.isInteger(asked) && asked > 0 ? Math.min(asked, MAX_LIMIT) : DEFAULT_LIMIT
+
   try {
     const db     = await getDB()
     const orders = await db.collection('orders')
-      .find({})
+      .find(filter, { projection: { trackingToken: 0 } })
       .sort({ createdAt: -1 })
-      .limit(100)
+      .limit(limit)
       .toArray()
 
     return {
       statusCode: 200,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orders }),
+      body: JSON.stringify({ orders, truncated: orders.length === limit }),
     }
   } catch (err) {
     console.error('get-orders error:', err)
-    return { statusCode: 500, body: JSON.stringify({ error: err.message }) }
+    return { statusCode: 500, body: JSON.stringify({ error: 'Failed to load orders' }) }
   }
 }

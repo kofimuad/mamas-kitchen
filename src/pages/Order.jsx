@@ -144,7 +144,7 @@ export default function Order() {
         })
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || 'Failed to submit order')
-        navigate(`/order-status/${data.orderId}`, { state: { justOrdered: true, info: submittedInfo, total: grandTotal, orderType } })
+        navigate(`/order-status/${data.trackingToken}`, { state: { justOrdered: true, info: submittedInfo, total: data.total, orderType } })
       } catch (err) {
         alert('Something went wrong: ' + err.message)
         setSubmitting(false)

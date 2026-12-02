@@ -25,6 +25,7 @@ exports.handler = async (event) => {
       body: JSON.stringify({ cycles: cycles.map(c => ({ ...c, _id: c._id.toString() })) }),
     }
   } catch (err) {
-    return { statusCode: 500, body: JSON.stringify({ error: err.message }) }
+    console.error('get-cycles error:', err)
+    return { statusCode: 500, body: JSON.stringify({ error: 'Something went wrong' }) }
   }
 }

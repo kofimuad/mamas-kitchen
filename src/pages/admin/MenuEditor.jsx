@@ -6,7 +6,7 @@ import {
 } from '../../data/menu'
 import { masterFoods } from '../../data/masterFoodList'
 import useMenu from '../../hooks/useMenu'
-import { adminHeaders } from '../../lib/api'
+import { apiUrl, adminHeaders } from '../../lib/api'
 
 export default function MenuEditor() {
   const navigate = useNavigate()
@@ -268,7 +268,7 @@ export default function MenuEditor() {
                           const imageData = ev.target.result
                           updateAddOn(addon.id, 'image', imageData)
                           try {
-                            const res = await fetch('/.netlify/functions/upload-menu-image', {
+                            const res = await fetch(apiUrl('upload-menu-image'), {
                               method: 'POST',
                               headers: { 'Content-Type': 'application/json', ...adminHeaders() },
                               body: JSON.stringify({ imageData, itemId: addon.id }),
@@ -510,7 +510,7 @@ export default function MenuEditor() {
                         setNewAddOn(n => ({ ...n, image: imageData }))
                         try {
                           const tempId = `addon-new-${Date.now()}`
-                          const res = await fetch('/.netlify/functions/upload-menu-image', {
+                          const res = await fetch(apiUrl('upload-menu-image'), {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json', ...adminHeaders() },
                             body: JSON.stringify({ imageData, itemId: tempId }),
@@ -677,7 +677,7 @@ export default function MenuEditor() {
 
                       // Upload to Cloudinary in background
                       try {
-                        const res = await fetch('/.netlify/functions/upload-menu-image', {
+                        const res = await fetch(apiUrl('upload-menu-image'), {
                           method: 'POST',
                           headers: {
                             'Content-Type': 'application/json',
@@ -896,7 +896,7 @@ export default function MenuEditor() {
                           const imageData = ev.target.result
                           setNewItem(n => ({ ...n, image: imageData }))
                           try {
-                            const res = await fetch('/.netlify/functions/upload-menu-image', {
+                            const res = await fetch(apiUrl('upload-menu-image'), {
                               method: 'POST',
                               headers: { 'Content-Type': 'application/json', ...adminHeaders() },
                               body: JSON.stringify({ imageData, itemId: `new-${Date.now()}` }),

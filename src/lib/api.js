@@ -9,14 +9,32 @@ export function apiUrl(name) {
   return `${BASE}/${name}`
 }
 
-// Auth uses the admin PIN stored at login time — never exposes server secrets to the browser
-function getAdminPin() {
-  return sessionStorage.getItem('mama_admin_pin') || ''
+// Admin sign-in: the server swaps the PIN for a session that lasts 12 hours.
+// Only that session is kept in the browser, never the PIN.
+const TOKEN_KEY   = 'mama_admin_token'
+const EXPIRES_KEY = 'mama_admin_expires'
+
+export function saveAdminSession(token, expiresAt) {
+  sessionStorage.setItem(TOKEN_KEY, token)
+  sessionStorage.setItem(EXPIRES_KEY, String(expiresAt))
+  sessionStorage.removeItem('mama_admin')
+  sessionStorage.removeItem('mama_admin_pin')
+}
+
+export function clearAdminSession() {
+  sessionStorage.removeItem(TOKEN_KEY)
+  sessionStorage.removeItem(EXPIRES_KEY)
+}
+
+export function hasAdminSession() {
+  const token   = sessionStorage.getItem(TOKEN_KEY)
+  const expires = Number(sessionStorage.getItem(EXPIRES_KEY))
+  return Boolean(token) && expires > Date.now()
 }
 
 export function adminHeaders() {
   return {
     'Content-Type': 'application/json',
-    'x-admin-pin': getAdminPin(),
+    Authorization: `Bearer ${sessionStorage.getItem(TOKEN_KEY) || ''}`,
   }
 }

@@ -15,9 +15,10 @@ import MenuEditor from './pages/admin/MenuEditor'
 import Insights from './pages/admin/Insights'
 import PrivacyPolicy from './pages/PrivacyPolicy'
 import ScrollToTop from './components/ScrollToTop'
+import { hasAdminSession } from './lib/api'
 
 function AdminRoute({ children }) {
-  const authed = sessionStorage.getItem('mama_admin') === '1'
+  const authed = hasAdminSession()
   return authed ? children : <Navigate to="/admin/login" replace />
 }
 
